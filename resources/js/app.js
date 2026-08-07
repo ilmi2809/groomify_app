@@ -30,11 +30,27 @@ const initializeCalendar = () => {
     const state = {
         month: Number(calendar.dataset.month),
         year: Number(calendar.dataset.year),
-        selectedDay: Number(calendar.dataset.selectedDay),
-        selectedTime: slotButtons.find((button) => button.classList.contains('is-selected'))?.dataset.slot ?? '11:00 AM',
+        selectedDay: Number(calendar.dataset.selectedDay) || null,
+        selectedTime: slotButtons.find((button) => button.classList.contains('is-selected'))?.dataset.slot ?? '11:00',
     };
 
     const renderSummary = () => {
+        if (!state.selectedDay) {
+            if (summaryDate) {
+                summaryDate.textContent = 'Belum dipilih';
+            }
+            if (summaryTime) {
+                summaryTime.textContent = '';
+            }
+            if (dateInput) {
+                dateInput.value = '';
+            }
+            if (timeInput) {
+                timeInput.value = state.selectedTime;
+            }
+            return;
+        }
+
         const selectedDate = new Date(state.year, state.month, state.selectedDay);
         const isoDate = [
             selectedDate.getFullYear(),
@@ -47,7 +63,7 @@ const initializeCalendar = () => {
         }
 
         if (summaryTime) {
-            summaryTime.textContent = `${state.selectedTime} WIB`;
+            summaryTime.textContent = state.selectedTime ? `, ${state.selectedTime} WIB` : '';
         }
 
         if (dateInput) {
@@ -65,10 +81,14 @@ const initializeCalendar = () => {
         const daysInMonth = new Date(state.year, state.month + 1, 0).getDate();
         const daysInPreviousMonth = new Date(state.year, state.month, 0).getDate();
 
+        const totalCellsNeeded = startOffset + daysInMonth;
+        const rowsNeeded = Math.ceil(totalCellsNeeded / 7);
+        const cellsCount = rowsNeeded * 7;
+
         label.textContent = formatCalendarLabel(firstDay);
         grid.innerHTML = '';
 
-        for (let index = 0; index < 42; index += 1) {
+        for (let index = 0; index < cellsCount; index += 1) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'calendar-cell';
@@ -78,7 +98,7 @@ const initializeCalendar = () => {
                 button.classList.add('is-muted');
                 button.disabled = true;
             } else if (index >= startOffset + daysInMonth) {
-                button.textContent = String(index - startOffset - daysInMonth + 1);
+                button.textContent = String(index - startOffset - daysInMonth + 1).padStart(2, '0');
                 button.classList.add('is-muted');
                 button.disabled = true;
             } else {
@@ -86,15 +106,24 @@ const initializeCalendar = () => {
                 button.textContent = String(day);
                 button.dataset.day = String(day);
 
-                if (day === state.selectedDay) {
-                    button.classList.add('is-selected');
-                }
+                const cellDate = new Date(state.year, state.month, day);
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
 
-                button.addEventListener('click', () => {
-                    state.selectedDay = day;
-                    renderCalendar();
-                    renderSummary();
-                });
+                if (cellDate < today) {
+                    button.classList.add('is-muted');
+                    button.disabled = true;
+                } else {
+                    if (day === state.selectedDay) {
+                        button.classList.add('is-selected');
+                    }
+
+                    button.addEventListener('click', () => {
+                        state.selectedDay = day;
+                        renderCalendar();
+                        renderSummary();
+                    });
+                }
             }
 
             grid.appendChild(button);

@@ -14,7 +14,7 @@ class Reservation extends Model
     protected $fillable = [
         'user_id',
         'service_id',
-        'barber_id',
+        'capster_id',
         'status',
         'payment_method',
         'payment_status',
@@ -52,9 +52,54 @@ class Reservation extends Model
         return $this->belongsTo(Service::class);
     }
 
-    public function barber(): BelongsTo
+    public function capster(): BelongsTo
     {
-        return $this->belongsTo(Barber::class);
+        return $this->belongsTo(Capster::class, 'capster_id');
+    }
+
+    public function isConfirmedOrPaid(): bool
+    {
+        return ($this->payment_status === 'Lunas' || $this->status === 'Lunas' || $this->status === 'Terkonfirmasi')
+            && $this->status !== 'Dibatalkan';
+    }
+
+    public function estimatedWaitTime(): ?string
+    {
+        if (! $this->isConfirmedOrPaid()) {
+            return null;
+        }
+
+        $now = now();
+
+        if ($now->gt($this->ends_at) || $this->status === 'Selesai') {
+            return null;
+        }
+
+        if ($now->gte($this->reserved_at) && $now->lte($this->ends_at)) {
+            return 'Waktu layanan tiba';
+        }
+
+        $diffSeconds = $now->diffInSeconds($this->reserved_at, false);
+        if ($diffSeconds <= 0) {
+            return 'Waktu layanan tiba';
+        }
+
+        $days = floor($diffSeconds / 86400);
+        $hours = floor(($diffSeconds % 86400) / 3600);
+        $minutes = floor(($diffSeconds % 3600) / 60);
+
+        $parts = [];
+        if ($days > 0) {
+            $parts[] = "{$days} Hari";
+        }
+        if ($hours > 0) {
+            $parts[] = "{$hours} Jam";
+        }
+        if ($minutes > 0 || empty($parts)) {
+            $parts[] = "{$minutes} Menit";
+        }
+
+        return implode(' ', $parts);
     }
 
     public function review(): HasOne

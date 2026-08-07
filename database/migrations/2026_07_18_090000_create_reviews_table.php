@@ -13,7 +13,7 @@ return new class extends Migration
             $table->foreignId('reservation_id')->constrained()->cascadeOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->foreignId('service_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('barber_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('capster_id')->constrained()->cascadeOnDelete();
             $table->unsignedTinyInteger('rating');
             $table->string('title', 80)->nullable();
             $table->text('comment');

@@ -14,7 +14,7 @@ class Review extends Model
         'reservation_id',
         'user_id',
         'service_id',
-        'barber_id',
+        'capster_id',
         'rating',
         'title',
         'comment',
@@ -35,8 +35,8 @@ class Review extends Model
         return $this->belongsTo(Service::class);
     }
 
-    public function barber(): BelongsTo
+    public function capster(): BelongsTo
     {
-        return $this->belongsTo(Barber::class);
+        return $this->belongsTo(Capster::class, 'capster_id');
     }
 }

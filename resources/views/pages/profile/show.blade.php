@@ -79,7 +79,7 @@
                 <section class="panel panel-light profile-history-card">
                     <div class="profile-section-heading">
                         <div>
-                            <span class="eyebrow">Loyalty</span>
+                            <span class="eyebrow">Loyalitas</span>
                             <h2>Riwayat Poin</h2>
                         </div>
                     </div>

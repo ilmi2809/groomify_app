@@ -2,11 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Barber;
+use App\Models\Capster;
 use App\Models\Reservation;
 use App\Models\Review;
 use App\Models\Service;
-use App\Services\DuitkuService;
 use App\Services\XenditService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\RedirectResponse;
@@ -20,14 +19,14 @@ class GroomifyController extends Controller
     public function home(): View
     {
         $featuredReviews = Review::query()
-            ->with(['user', 'barber', 'service'])
+            ->with(['user', 'capster', 'service'])
             ->latest()
             ->limit(3)
             ->get();
 
         return view('pages.home', [
             'services' => Service::query()->orderBy('id')->limit(4)->get()->map(fn (Service $service) => $this->decorateService($service)),
-            'capsters' => Barber::query()->orderBy('sort_order')->limit(4)->get()->map(fn (Barber $barber) => $this->decorateBarber($barber)),
+            'capsters' => Capster::query()->orderBy('sort_order')->limit(4)->get()->map(fn (Capster $capster) => $this->decorateCapster($capster)),
             'featuredReviews' => $featuredReviews,
             'reviewAverage' => number_format((float) Review::query()->avg('rating'), 1),
             'reviewCount' => Review::query()->count(),
@@ -40,7 +39,7 @@ class GroomifyController extends Controller
         $user = $request->user();
         $upcomingReservation = $this->upcomingReservationFor($user->id);
         $recentReservations = $user->reservations()
-            ->with(['service', 'barber'])
+            ->with(['service', 'capster'])
             ->latest('reserved_at')
             ->limit(2)
             ->get();
@@ -59,19 +58,121 @@ class GroomifyController extends Controller
         ]);
     }
 
-    public function services(): View
+    public function services(Request $request): View
     {
+        $this->cancelExpiredReservations();
+
+        // Membuka menu Reservasi selalu berarti memulai draft baru jika tidak ada input sebelumnya (validation error).
+        if (!$request->old()) {
+            $request->session()->forget('booking');
+        }
+
+        if ($request->has('service_id')) {
+            $request->session()->put('booking.service_id', (int) $request->query('service_id'));
+        }
+        if ($request->has('capster_id')) {
+            $capsterId = $request->query('capster_id');
+            if ($capsterId === '') {
+                $request->session()->put('booking.capster_id', null);
+            } else {
+                $request->session()->put('booking.capster_id', (int) $capsterId);
+            }
+        }
+        if ($request->has('date')) {
+            $request->session()->put('booking.date', $request->query('date'));
+        }
+        if ($request->has('time')) {
+            $request->session()->put('booking.time', $request->query('time'));
+        }
+
+        $selectedServiceId = $request->old('service_id') ? (int) $request->old('service_id') : $request->session()->get('booking.service_id');
+        $selectedCapsterId = $request->old('capster_id') ? (int) $request->old('capster_id') : $request->session()->get('booking.capster_id');
+        $selectedTime = $request->old('time') ?? $request->session()->get('booking.time');
+
+        [$month, $year, $day] = $this->calendarState($request);
+
+        $selectedDay = ($request->old('date') || $request->session()->has('booking.date')) ? $day : null;
+
+        $activeReservations = Reservation::query()
+            ->whereIn('status', ['Menunggu Pembayaran', 'Lunas', 'Terkonfirmasi', 'Selesai'])
+            ->get(['id', 'capster_id', 'reserved_at']);
+
+        $bookedSlots = $activeReservations->map(fn ($r) => [
+            'capster_id' => $r->capster_id,
+            'date' => $r->reserved_at->format('Y-m-d'),
+            'time' => $r->reserved_at->format('H:i'),
+        ]);
+
         return view('pages.booking.services', [
             'services' => Service::query()->orderBy('id')->get()->map(fn (Service $service) => $this->decorateService($service)),
-            'step' => 1,
-            'stepRoutes' => $this->stepRoutes(),
+            'capsters' => Capster::query()->orderBy('sort_order')->get()->map(fn (Capster $capster) => $this->decorateCapster($capster)),
+            'slots' => ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'],
+            'calendar' => ['month' => $month, 'year' => $year, 'selectedDay' => $selectedDay],
+            'selectedServiceId' => $selectedServiceId,
+            'selectedCapsterId' => $selectedCapsterId,
+            'selectedTime' => $selectedTime,
+            'bookedSlots' => $bookedSlots,
         ]);
+    }
+
+    public function saveBookingSelection(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'service_id' => ['required', 'exists:services,id'],
+            'capster_id' => ['nullable', 'exists:capsters,id'],
+            'date' => ['required', 'date'],
+            'time' => ['required', 'string'],
+        ]);
+
+        $startsAt = Carbon::parse($validated['date'].' '.$validated['time']);
+        if ($startsAt->isPast()) {
+            return back()->withErrors(['time' => 'Waktu reservasi yang dipilih telah lewat. Silakan pilih waktu lain.'])->withInput();
+        }
+
+        $capsterId = $validated['capster_id'] ?? null;
+        if ($capsterId) {
+            $isBooked = Reservation::query()
+                ->where('capster_id', $capsterId)
+                ->where('reserved_at', $startsAt)
+                ->whereIn('status', ['Menunggu Pembayaran', 'Lunas', 'Terkonfirmasi', 'Selesai'])
+                ->exists();
+
+            if ($isBooked) {
+                return back()->with('error', 'Jadwal ini sudah dipesan oleh pelanggan lain. Silakan pilih waktu yang berbeda.')->withInput();
+            }
+        } else {
+            $busyCapsterIds = Reservation::query()
+                ->where('reserved_at', $startsAt)
+                ->whereIn('status', ['Menunggu Pembayaran', 'Lunas', 'Terkonfirmasi', 'Selesai'])
+                ->pluck('capster_id')
+                ->toArray();
+
+            $totalCapsters = Capster::count();
+            if (count($busyCapsterIds) >= $totalCapsters) {
+                return back()->with('error', 'Semua capster kami sedang penuh pada jadwal tersebut. Silakan pilih waktu yang berbeda.')->withInput();
+            }
+        }
+
+        $request->session()->put('booking', [
+            'service_id' => $validated['service_id'],
+            'capster_id' => $validated['capster_id'],
+            'date' => $validated['date'],
+            'time' => $validated['time'],
+        ]);
+
+        if (! $request->user()) {
+            $request->session()->put('url.intended', route('booking.payment'));
+
+            return redirect()->route('login')->with('status', 'Masuk dulu untuk menyimpan reservasi.');
+        }
+
+        return redirect()->route('booking.payment');
     }
 
     public function selectService(Request $request, Service $service): RedirectResponse
     {
         $request->session()->put('booking.service_id', $service->id);
-        $request->session()->forget(['booking.barber_id', 'booking.date', 'booking.time']);
+        $request->session()->forget(['booking.capster_id', 'booking.date', 'booking.time']);
 
         if (! $request->user()) {
             $request->session()->put('url.intended', route('booking.capsters'));
@@ -85,19 +186,19 @@ class GroomifyController extends Controller
     public function capsters(): View
     {
         return view('pages.booking.capsters', [
-            'capsters' => Barber::query()->orderBy('sort_order')->get()->map(fn (Barber $barber) => $this->decorateBarber($barber)),
+            'capsters' => Capster::query()->orderBy('sort_order')->get()->map(fn (Capster $capster) => $this->decorateCapster($capster)),
             'step' => 2,
             'stepRoutes' => $this->stepRoutes(),
         ]);
     }
 
-    public function selectCapster(Request $request, Barber $barber): RedirectResponse
+    public function selectCapster(Request $request, Capster $capster): RedirectResponse
     {
         if (! $request->session()->get('booking.service_id')) {
             return redirect()->route('booking.services')->with('status', 'Pilih layanan dulu ya.');
         }
 
-        $request->session()->put('booking.barber_id', $barber->id);
+        $request->session()->put('booking.capster_id', $capster->id);
         $request->session()->forget(['booking.date', 'booking.time']);
 
         if (! $request->user()) {
@@ -127,14 +228,14 @@ class GroomifyController extends Controller
             'step' => 3,
             'stepRoutes' => $this->stepRoutes(),
             'service' => $this->decorateService($selection['service']),
-            'capster' => $this->decorateBarber($selection['capster']),
-            'slots' => ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM'],
+            'capster' => $this->decorateCapster($selection['capster']),
+            'slots' => ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'],
             'calendar' => [
                 'month' => $month,
                 'year' => $year,
                 'selectedDay' => $day,
             ],
-            'selectedTime' => $selection['time'] ?? '11:00 AM',
+            'selectedTime' => $selection['time'] ?? '11:00',
         ]);
     }
 
@@ -157,69 +258,61 @@ class GroomifyController extends Controller
         return redirect()->route('booking.payment');
     }
 
-    public function payment(Request $request): View|RedirectResponse
+    public function payment(Request $request): RedirectResponse
     {
         $selection = $this->bookingSelection($request);
 
-        if (! $selection['service'] || ! $selection['capster']) {
-            return redirect()->route('booking.services');
-        }
-
-        if (! $selection['date'] || ! $selection['time']) {
-            return redirect()->route('booking.schedule');
-        }
-
-        $subtotal = $selection['service']->price;
-        $fee = 2000;
-        $service = $this->decorateService($selection['service']);
-        $barber = $this->decorateBarber($selection['capster']);
-
-        return view('pages.booking.payment', [
-            'step' => 4,
-            'stepRoutes' => $this->stepRoutes(),
-            'payment' => [
-                'reservation' => [
-                    'service' => $service->name,
-                    'capster' => $barber->name,
-                    'capster_slug' => $barber->slug,
-                    'datetime' => $this->bookingDateTimeLabel($selection['date'], $selection['time']),
-                    'duration' => $service->duration_minutes.' Menit',
-                    'place' => 'Groomify Buah Batu',
-                    'subtotal' => $this->rupiah($subtotal),
-                    'fee' => $this->rupiah($fee),
-                    'discount' => '- Rp 0',
-                    'total' => $this->rupiah($subtotal + $fee),
-                    'date_label' => $this->bookingDateLabel($selection['date']),
-                    'time_label' => $selection['time'].' WIB',
-                    'items' => $service->included_items,
-                ],
-                'method' => [
-                    'name' => 'QRIS',
-                    'detail' => 'Anda akan diarahkan ke halaman pembayaran Xendit dengan metode QRIS.',
-                    'note' => 'Setelah pembayaran berhasil, status reservasi akan diperbarui otomatis lewat webhook.',
-                ],
-            ],
-        ]);
-    }
-
-    public function confirmPayment(Request $request, XenditService $xendit): RedirectResponse
-    {
-        $selection = $this->bookingSelection($request);
-
-        if (! $selection['service'] || ! $selection['capster'] || ! $selection['date'] || ! $selection['time']) {
+        if (! $selection['service'] || ! $selection['date'] || ! $selection['time']) {
             return redirect()->route('booking.services');
         }
 
         $startsAt = Carbon::parse($selection['date'].' '.$selection['time']);
+        if ($startsAt->isPast()) {
+            return redirect()->route('booking.services')->with('status', 'Waktu reservasi yang Anda pilih telah lewat. Silakan pilih waktu lain.');
+        }
+
         $subtotal = $selection['service']->price;
         $fee = 2000;
 
+        $xendit = app(XenditService::class);
+
         try {
             $reservation = DB::transaction(function () use ($request, $selection, $startsAt, $subtotal, $fee, $xendit) {
+                $capsterId = null;
+                if ($selection['capster']) {
+                    $capsterId = $selection['capster']->id;
+                    $exists = Reservation::query()
+                        ->where('capster_id', $capsterId)
+                        ->where('reserved_at', $startsAt)
+                        ->whereIn('status', ['Menunggu Pembayaran', 'Lunas', 'Terkonfirmasi', 'Selesai'])
+                        ->exists();
+
+                    if ($exists) {
+                        throw new \Exception('Jadwal ini sudah dipesan oleh pelanggan lain. Silakan pilih waktu yang berbeda.');
+                    }
+                } else {
+                    $busyCapsterIds = Reservation::query()
+                        ->where('reserved_at', $startsAt)
+                        ->whereIn('status', ['Menunggu Pembayaran', 'Lunas', 'Terkonfirmasi', 'Selesai'])
+                        ->pluck('capster_id')
+                        ->toArray();
+
+                    $freeCapster = Capster::query()
+                        ->whereNotIn('id', $busyCapsterIds)
+                        ->orderBy('sort_order')
+                        ->first();
+
+                    if (!$freeCapster) {
+                        throw new \Exception('Semua capster kami sedang penuh pada jadwal tersebut. Silakan pilih waktu yang berbeda.');
+                    }
+
+                    $capsterId = $freeCapster->id;
+                }
+
                 $reservation = Reservation::create([
                     'user_id' => $request->user()->id,
                     'service_id' => $selection['service']->id,
-                    'barber_id' => $selection['capster']->id,
+                    'capster_id' => $capsterId,
                     'status' => 'Menunggu Pembayaran',
                     'payment_method' => 'QRIS',
                     'payment_status' => 'Menunggu',
@@ -231,12 +324,12 @@ class GroomifyController extends Controller
                     'note' => 'Reservasi dibuat dari flow booking customer.',
                 ]);
 
-                $reservation->load(['service', 'barber', 'user']);
+                $reservation->load(['service', 'capster', 'user']);
 
                 $transaction = $xendit->createInvoice(
                     $reservation,
                     route('xendit.return'),
-                    route('booking.payment')
+                    route('booking.services')
                 );
 
                 $reservation->update($transaction);
@@ -247,26 +340,32 @@ class GroomifyController extends Controller
             report($exception);
 
             return redirect()
-                ->route('booking.payment')
-                ->with('status', $exception->getMessage());
+                ->route('booking.services')
+                ->with('error', $exception->getMessage());
         }
 
         $request->session()->forget('booking');
         $request->session()->put('reservation.current_id', $reservation->id);
 
-        return redirect()->away($reservation->payment_url);
+        return redirect()->route('reservations.show', $reservation);
     }
+
+
 
     public function reservation(Request $request): View
     {
+        $this->cancelExpiredReservations();
+
         $reservationId = $request->session()->get('reservation.current_id');
 
         $reservation = Reservation::query()
-            ->with(['service', 'barber', 'user', 'review'])
+            ->with(['service', 'capster', 'user', 'review'])
             ->where('user_id', $request->user()->id)
             ->when($reservationId, fn ($query) => $query->whereKey($reservationId))
             ->when(! $reservationId, fn ($query) => $query->where('user_id', $request->user()->id)->latest('reserved_at'))
             ->firstOrFail();
+
+        $reservation = app(XenditService::class)->checkInvoiceStatus($reservation);
 
         return view('pages.reservations.show', [
             'reservation' => $this->decorateReservation($reservation),
@@ -276,9 +375,13 @@ class GroomifyController extends Controller
 
     public function showReservation(Request $request, Reservation $reservation): View
     {
+        $this->cancelExpiredReservations();
+
         abort_unless($reservation->user_id === $request->user()->id, 404);
 
-        $reservation->load(['service', 'barber', 'user', 'review']);
+        $reservation->load(['service', 'capster', 'user', 'review']);
+
+        $reservation = app(XenditService::class)->checkInvoiceStatus($reservation);
 
         return view('pages.reservations.show', [
             'reservation' => $this->decorateReservation($reservation),
@@ -286,12 +389,29 @@ class GroomifyController extends Controller
         ]);
     }
 
+    public function cancelReservation(Request $request, Reservation $reservation): RedirectResponse
+    {
+        abort_unless($reservation->user_id === $request->user()->id, 404);
+
+        if ($reservation->status === 'Menunggu Pembayaran') {
+            $reservation->update([
+                'status' => 'Dibatalkan',
+                'payment_status' => 'Kedaluwarsa',
+                'note' => 'Reservasi dibatalkan oleh pengguna.'
+            ]);
+
+            return redirect()->route('history.index')->with('status', 'Reservasi Anda telah berhasil dibatalkan.');
+        }
+
+        return redirect()->route('history.index')->with('status', 'Reservasi ini tidak dapat dibatalkan.');
+    }
+
     public function createReview(Request $request, Reservation $reservation): View
     {
         abort_unless($reservation->user_id === $request->user()->id, 404);
         abort_unless($this->canReview($reservation), 403);
 
-        $reservation->load(['service', 'barber', 'user']);
+        $reservation->load(['service', 'capster', 'user']);
 
         return view('pages.reviews.create', [
             'reservation' => $this->decorateReservation($reservation),
@@ -314,7 +434,7 @@ class GroomifyController extends Controller
             [
                 'user_id' => $request->user()->id,
                 'service_id' => $reservation->service_id,
-                'barber_id' => $reservation->barber_id,
+                'capster_id' => $reservation->capster_id,
                 'rating' => $validated['rating'],
                 'title' => $validated['title'] ?: null,
                 'comment' => $validated['comment'],
@@ -326,11 +446,19 @@ class GroomifyController extends Controller
             ->with('status', 'Review berhasil dikirim.');
     }
 
-    public function history(Request $request): View
+    public function history(Request $request): View|RedirectResponse
     {
+        if (! $request->user()) {
+            $request->session()->put('url.intended', route('history.index'));
+
+            return redirect()->route('login')->with('status', 'Silakan login terlebih dahulu untuk melihat riwayat reservasi Anda.');
+        }
+
+        $this->cancelExpiredReservations();
+
         $history = $request->user()->reservations()
-            ->with(['service', 'barber', 'review'])
-            ->latest('reserved_at')
+            ->with(['service', 'capster', 'review'])
+            ->latest()
             ->get()
             ->map(fn (Reservation $reservation) => $this->decorateReservation($reservation));
 
@@ -373,7 +501,7 @@ class GroomifyController extends Controller
     {
         return [
             'service' => Service::find($request->session()->get('booking.service_id')),
-            'capster' => Barber::find($request->session()->get('booking.barber_id')),
+            'capster' => Capster::find($request->session()->get('booking.capster_id')),
             'date' => $request->session()->get('booking.date'),
             'time' => $request->session()->get('booking.time'),
         ];
@@ -383,15 +511,30 @@ class GroomifyController extends Controller
     {
         return [
             1 => route('booking.services'),
-            2 => route('booking.capsters'),
-            3 => route('booking.schedule'),
+            2 => route('booking.services'),
+            3 => route('booking.services'),
             4 => route('booking.payment'),
         ];
     }
 
     private function calendarState(Request $request): array
     {
-        $date = $request->session()->get('booking.date');
+        if ($request->has('month') && $request->has('year')) {
+            $month = (int) $request->query('month');
+            $year = (int) $request->query('year');
+            
+            $day = null;
+            $date = $request->old('date') ?? $request->session()->get('booking.date');
+            if ($date) {
+                $parsed = Carbon::parse($date);
+                if ((int) $parsed->month - 1 === $month && (int) $parsed->year === $year) {
+                    $day = (int) $parsed->day;
+                }
+            }
+            return [$month, $year, $day];
+        }
+
+        $date = $request->old('date') ?? $request->session()->get('booking.date');
 
         if ($date) {
             $parsed = Carbon::parse($date);
@@ -399,14 +542,17 @@ class GroomifyController extends Controller
             return [(int) $parsed->month - 1, (int) $parsed->year, (int) $parsed->day];
         }
 
-        return [9, 2026, 6];
+        $now = Carbon::now();
+
+        return [(int) $now->month - 1, (int) $now->year, (int) $now->day];
     }
 
     private function upcomingReservationFor(int $userId): ?Reservation
     {
         return Reservation::query()
-            ->with(['service', 'barber'])
+            ->with(['service', 'capster'])
             ->where('user_id', $userId)
+            ->whereNotIn('status', ['Dibatalkan', 'Selesai'])
             ->where('reserved_at', '>=', now()->subDay())
             ->orderBy('reserved_at')
             ->first();
@@ -430,8 +576,8 @@ class GroomifyController extends Controller
     private function canReview(Reservation $reservation): bool
     {
         return $reservation->review()->doesntExist()
-            && $reservation->status === 'Selesai'
-            && $reservation->reserved_at->isPast();
+            && $reservation->payment_status === 'Lunas'
+            && $reservation->status === 'Selesai';
     }
 
     private function decorateService(Service $service): Service
@@ -447,19 +593,22 @@ class GroomifyController extends Controller
         return $service;
     }
 
-    private function decorateBarber(Barber $barber): Barber
+    private function decorateCapster(Capster $capster): ?Capster
     {
-        $profiles = $this->barberProfiles()[$barber->slug] ?? [];
-        $barber->headline = $profiles['headline'] ?? $barber->role;
-        $barber->experience_label = $profiles['experience_label'] ?? $barber->experience_years.' Tahun Pengalaman';
-        $barber->works = $profiles['works'] ?? ['Karya terbaru', 'Konsultasi style', 'Presisi potongan'];
-        return $barber;
+        if (!$capster) return null;
+        $profiles = $this->capsterProfiles()[$capster->slug] ?? [];
+        $capster->headline = $profiles['headline'] ?? $capster->role;
+        $capster->experience_label = $profiles['experience_label'] ?? $capster->experience_years.' Tahun Pengalaman';
+        $capster->works = $profiles['works'] ?? ['Karya terbaru', 'Konsultasi style', 'Presisi potongan'];
+        return $capster;
     }
 
     private function decorateReservation(Reservation $reservation): Reservation
     {
         $reservation->setRelation('service', $this->decorateService($reservation->service));
-        $reservation->setRelation('barber', $this->decorateBarber($reservation->barber));
+        if ($reservation->capster) {
+            $reservation->setRelation('capster', $this->decorateCapster($reservation->capster));
+        }
         $reservation->can_review = $this->canReview($reservation);
         return $reservation;
     }
@@ -497,19 +646,9 @@ class GroomifyController extends Controller
         ];
     }
 
-    private function barberProfiles(): array
+    private function capsterProfiles(): array
     {
         return [
-            'oji' => [
-                'headline' => 'Senior Capster',
-                'experience_label' => '8 Tahun Pengalaman',
-                'works' => ['Fade premium', 'Classic look', 'Beard sculpting'],
-            ],
-            'kiki' => [
-                'headline' => 'Artistic Lead',
-                'experience_label' => '5 Tahun Pengalaman',
-                'works' => ['Pompadour', 'Scissor cut', 'Hair tattoo'],
-            ],
             'agung' => [
                 'headline' => 'Senior Capster',
                 'experience_label' => '12 Tahun Pengalaman',
@@ -517,9 +656,26 @@ class GroomifyController extends Controller
             ],
             'herdi' => [
                 'headline' => 'Executive Specialist',
-                'experience_label' => '4 Tahun Pengalaman',
+                'experience_label' => '6 Tahun Pengalaman',
                 'works' => ['Buzz cut', 'Color', 'Hair spa'],
             ],
+            'nanda' => [
+                'headline' => 'Senior Capster',
+                'experience_label' => '8 Tahun Pengalaman',
+                'works' => ['Fade premium', 'Classic look', 'Beard sculpting'],
+            ],
         ];
+    }
+
+    private function cancelExpiredReservations(): void
+    {
+        Reservation::query()
+            ->where('status', 'Menunggu Pembayaran')
+            ->where('created_at', '<=', now()->subMinutes(10))
+            ->update([
+                'status' => 'Dibatalkan',
+                'payment_status' => 'Kedaluwarsa',
+                'note' => 'Dibatalkan otomatis karena tidak dibayar dalam 10 menit.'
+            ]);
     }
 }

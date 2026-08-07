@@ -22,7 +22,7 @@ class XenditService
         $payload = [
             'external_id' => $externalId,
             'amount' => (int) $reservation->total,
-            'description' => 'Reservasi '.$reservation->service->name.' - '.$reservation->barber->name,
+            'description' => 'Reservasi '.$reservation->service->name.' - '.($reservation->capster ? $reservation->capster->name : 'Otomatis'),
             'invoice_duration' => (int) config('xendit.invoice_duration', 1800),
             'currency' => 'IDR',
             'success_redirect_url' => $successUrl,
@@ -32,7 +32,7 @@ class XenditService
                 'email' => $reservation->user->email,
                 'mobile_number' => $this->normalizePhoneNumber($reservation->user->phone),
             ],
-            'available_qr_codes' => ['QRIS'],
+            'payment_methods' => ['QRIS'],
             'items' => [
                 [
                     'name' => $reservation->service->name,
@@ -51,7 +51,7 @@ class XenditService
             ],
             'metadata' => [
                 'reservation_id' => $reservation->id,
-                'barber' => $reservation->barber->name,
+                'capster' => $reservation->capster ? $reservation->capster->name : 'Otomatis',
                 'service' => $reservation->service->name,
             ],
         ];
@@ -85,6 +85,34 @@ class XenditService
         ];
     }
 
+    public function checkInvoiceStatus(Reservation $reservation): Reservation
+    {
+        if ($reservation->payment_status === 'Lunas' || $reservation->status === 'Dibatalkan' || $reservation->payment_status === 'Kedaluwarsa' || ! $reservation->payment_reference) {
+            return $reservation;
+        }
+
+        $secretKey = (string) config('xendit.secret_key');
+        if ($secretKey === '') {
+            return $reservation;
+        }
+
+        try {
+            $response = \Illuminate\Support\Facades\Http::withBasicAuth($secretKey, '')
+                ->acceptJson()
+                ->timeout(10)
+                ->get(rtrim((string) config('xendit.base_url'), '/').'/v2/invoices/'.$reservation->payment_reference);
+
+            if ($response->successful()) {
+                $data = $response->json();
+                return $this->applyStatusPayload($reservation, $data);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return $reservation;
+    }
+
     public function isValidCallback(?string $callbackToken): bool
     {
         $configuredToken = (string) config('xendit.webhook_token');
@@ -96,6 +124,9 @@ class XenditService
 
     public function applyStatusPayload(Reservation $reservation, array $payload): Reservation
     {
+        if ($reservation->status === 'Dibatalkan' || $reservation->payment_status === 'Kedaluwarsa') {
+            return $reservation;
+        }
         $status = strtoupper((string) ($payload['status'] ?? data_get($payload, 'data.status') ?? ''));
 
         if ($status === '' && is_string($payload['event'] ?? null)) {
@@ -111,7 +142,7 @@ class XenditService
             ?? data_get($payload, 'data.updated');
 
         $reservation->update([
-            'status' => $isPaid ? 'Terkonfirmasi' : ($isExpired ? 'Dibatalkan' : 'Menunggu Pembayaran'),
+            'status' => $isPaid ? 'Lunas' : ($isExpired ? 'Dibatalkan' : 'Menunggu Pembayaran'),
             'payment_status' => $isPaid ? 'Lunas' : ($isExpired ? 'Kedaluwarsa' : 'Menunggu'),
             'payment_reference' => $payload['id']
                 ?? $payload['payment_request_id']
@@ -128,10 +159,10 @@ class XenditService
                 : ($isPaid ? now() : null),
             'gateway_payload' => $payload,
             'note' => $isPaid
-                ? 'Pembayaran QRIS berhasil dikonfirmasi oleh Xendit.'
+                ? 'Pembayaran QRIS berhasil dikonfirmasi.'
                 : ($isExpired
-                    ? 'Pembayaran Xendit kedaluwarsa sebelum diselesaikan.'
-                    : 'Menunggu konfirmasi pembayaran QRIS dari Xendit.'),
+                    ? 'Waktu pembayaran telah kedaluwarsa.'
+                    : 'Menunggu konfirmasi pembayaran QRIS.'),
         ]);
 
         return $reservation->fresh();

@@ -22,7 +22,7 @@
                 <strong>{{ $dashboard['stats']['total_visits'] }}</strong>
             </article>
             <article class="stat-soft-card">
-                <span>Loyalty Points</span>
+                <span>Poin Loyalitas</span>
                 <strong>{{ number_format($dashboard['stats']['points']) }}</strong>
             </article>
             <article class="stat-soft-card stat-soft-card-wide">
@@ -44,7 +44,7 @@
             <a class="shortcut-card" href="{{ route('booking.capsters') }}">Capster</a>
             <a class="shortcut-card" href="{{ route('history.index') }}">Riwayat</a>
             <a class="shortcut-card" href="{{ route('profile.show') }}">Profil</a>
-            <form action="{{ route('logout') }}" method="POST">
+            <form action="{{ route('logout') }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin keluar?')">
                 @csrf
                 <button class="shortcut-card" type="submit">Keluar</button>
             </form>
@@ -59,10 +59,10 @@
                 <div class="list-stack">
                     @foreach ($dashboard['recent_activity'] as $item)
                         <div class="list-row">
-                            <div class="table-capster-avatar capster-avatar--{{ $item->barber->slug }}"></div>
+                            <div class="table-capster-avatar capster-avatar--{{ $item->capster->slug }}"></div>
                             <div>
                                 <strong>{{ $item->service->name }}</strong>
-                                <p>{{ $item->reserved_at->translatedFormat('d M Y') }} · {{ $item->barber->name }}</p>
+                                <p>{{ $item->reserved_at->translatedFormat('d M Y') }} · {{ $item->capster->name }}</p>
                             </div>
                             <strong>Rp {{ number_format($item->total, 0, ',', '.') }}</strong>
                         </div>
@@ -81,7 +81,7 @@
                     <div class="visit-meta">
                         <span>Layanan</span>
                         <strong>{{ $dashboard['next_visit']->service->name }}</strong>
-                        <p>Bersama {{ $dashboard['next_visit']->barber->name }}</p>
+                        <p>Bersama {{ $dashboard['next_visit']->capster->name }}</p>
                     </div>
                     <div class="stack-actions">
                         <a class="btn btn-dark" href="{{ route('reservations.current') }}">Lihat Detail</a>

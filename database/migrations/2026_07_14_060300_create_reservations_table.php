@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->foreignId('service_id')->constrained()->restrictOnDelete();
-            $table->foreignId('barber_id')->constrained()->restrictOnDelete();
+            $table->foreignId('capster_id')->nullable()->constrained()->restrictOnDelete();
             $table->string('status')->default('Terkonfirmasi');
             $table->string('payment_method')->default('QRIS');
             $table->string('payment_status')->default('Menunggu');

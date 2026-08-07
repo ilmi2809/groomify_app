@@ -5,9 +5,9 @@
         <section class="review-header">
             <h1>Bagaimana pengalaman Anda hari ini?</h1>
             <div class="review-summary-chip">
-                <span class="summary-avatar capster-avatar--{{ $reservation->barber->slug }}"></span>
+                <span class="summary-avatar capster-avatar--{{ $reservation->capster->slug }}"></span>
                 <div>
-                    <strong>{{ $reservation->barber->name }}</strong>
+                    <strong>{{ $reservation->capster->name }}</strong>
                     <p>{{ $reservation->service->name }} · {{ $reservation->reserved_at->translatedFormat('d M Y') }}</p>
                 </div>
             </div>
@@ -31,7 +31,7 @@
             </section>
 
             <section class="panel panel-light">
-                <h2>Apa yang paling Anda sukai dari {{ $reservation->barber->name }}?</h2>
+                <h2>Apa yang paling Anda sukai dari {{ $reservation->capster->name }}?</h2>
                 <div class="tag-list">
                     <span>Sangat Ramah</span>
                     <span>Sangat Detail</span>

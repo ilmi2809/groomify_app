@@ -23,8 +23,18 @@ class AppServiceProvider extends ServiceProvider
     {
         Carbon::setLocale('id');
 
-        if (request()->header('x-forwarded-proto') === 'https') {
+        // Detect forwarded HTTPS (ngrok, load balancers, etc.)
+        $isForwardedHttps = request()->header('x-forwarded-proto') === 'https';
+
+        if ($isForwardedHttps) {
             URL::forceScheme('https');
+        }
+
+        // Force root URL so route() generates the correct host & port (e.g. 127.0.0.1:8000 or ngrok host)
+        $httpHost = request()->getHttpHost();
+        if ($httpHost) {
+            $scheme = $isForwardedHttps ? 'https' : request()->getScheme();
+            URL::forceRootUrl($scheme . '://' . $httpHost);
         }
     }
 }

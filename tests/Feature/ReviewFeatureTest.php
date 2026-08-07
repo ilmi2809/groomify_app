@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\Barber;
+use App\Models\Capster;
 use App\Models\Reservation;
 use App\Models\Service;
 use App\Models\User;
@@ -20,11 +20,11 @@ class ReviewFeatureTest extends TestCase
 
         $user = User::query()->where('email', 'test@example.com')->firstOrFail();
         $service = Service::query()->firstOrFail();
-        $barber = Barber::query()->firstOrFail();
+        $capster = Capster::query()->firstOrFail();
         $reservation = Reservation::query()->create([
             'user_id' => $user->id,
             'service_id' => $service->id,
-            'barber_id' => $barber->id,
+            'capster_id' => $capster->id,
             'status' => 'Selesai',
             'payment_method' => 'QRIS',
             'payment_status' => 'Lunas',
@@ -40,7 +40,7 @@ class ReviewFeatureTest extends TestCase
             ->post(route('reservations.review.store', $reservation), [
                 'rating' => 5,
                 'title' => 'Bagus banget',
-                'comment' => 'Booking cepat, barber ramah, dan hasil potongannya bersih.',
+                'comment' => 'Booking cepat, capster ramah, dan hasil potongannya bersih.',
             ])
             ->assertRedirect(route('reservations.show', $reservation));
 

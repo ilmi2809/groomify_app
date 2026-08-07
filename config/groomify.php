@@ -61,7 +61,7 @@ return [
     'capsters' => [
         [
             'name' => 'OJI',
-            'role' => 'Expert Barber',
+            'role' => 'Expert Capster',
             'experience' => '8 Tahun',
             'rating' => '4.9',
             'specialty' => 'Pompadour, Fade',
@@ -77,7 +77,7 @@ return [
         ],
         [
             'name' => 'AGUNG',
-            'role' => 'Master Barber',
+            'role' => 'Master Capster',
             'experience' => '12 Tahun',
             'rating' => '4.8',
             'specialty' => 'Classic Cut, Shave',
@@ -85,7 +85,7 @@ return [
         ],
         [
             'name' => 'HERDI',
-            'role' => 'Senior Barber',
+            'role' => 'Senior Capster',
             'experience' => '10 Tahun',
             'rating' => '4.8',
             'specialty' => 'Low Taper, Beard Design',

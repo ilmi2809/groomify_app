@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Models\Barber;
+use App\Models\Capster;
 use App\Models\Reservation;
 use App\Models\Review;
 use App\Models\Service;
@@ -56,15 +56,14 @@ class DatabaseSeeder extends Seeder
             ],
         ]);
 
-        $barbers = collect([
-            ['slug' => 'oji', 'name' => 'OJI', 'role' => 'Master of Classic Fade', 'experience_years' => 8, 'rating' => 4.9, 'specialty' => 'Fade, Pompadour, Beard Sculpting', 'availability_note' => 'Tersedia hari ini · 11:00 WIB', 'sort_order' => 1],
-            ['slug' => 'kiki', 'name' => 'KIKI', 'role' => 'Pompadour Specialist', 'experience_years' => 5, 'rating' => 4.8, 'specialty' => 'Taper, Scissor Cut, Hair Tattoo', 'availability_note' => 'Tersedia hari ini · 13:00 WIB', 'sort_order' => 2],
-            ['slug' => 'agung', 'name' => 'AGUNG', 'role' => 'Beard Styling Expert', 'experience_years' => 12, 'rating' => 5.0, 'specialty' => 'Classic Cut, Hot Towel Shave', 'availability_note' => 'Tersedia besok · 10:00 WIB', 'sort_order' => 3],
-            ['slug' => 'herdi', 'name' => 'HERDI', 'role' => 'Hair Spa & Treatment', 'experience_years' => 4, 'rating' => 4.7, 'specialty' => 'Buzz Cut, Hair Styling, Color', 'availability_note' => 'Tersedia besok · 09:30 WIB', 'sort_order' => 4],
+        $capsters = collect([
+            ['slug' => 'agung', 'name' => 'AGUNG', 'role' => 'Beard Styling Expert', 'experience_years' => 12, 'rating' => 5.0, 'specialty' => 'Classic Cut, Hot Towel Shave', 'availability_note' => 'Tersedia hari ini · 10:00 WIB', 'sort_order' => 1],
+            ['slug' => 'herdi', 'name' => 'HERDI', 'role' => 'Hair Spa & Treatment', 'experience_years' => 6, 'rating' => 4.9, 'specialty' => 'Buzz Cut, Hair Styling, Color', 'availability_note' => 'Tersedia hari ini · 11:30 WIB', 'sort_order' => 2],
+            ['slug' => 'nanda', 'name' => 'NANDA', 'role' => 'Master of Classic Fade', 'experience_years' => 8, 'rating' => 4.8, 'specialty' => 'Fade, Pompadour, Beard Sculpting', 'availability_note' => 'Tersedia hari ini · 13:00 WIB', 'sort_order' => 3],
         ]);
 
         Service::query()->upsert($services->all(), ['slug'], ['name', 'description', 'duration_minutes', 'price', 'badge']);
-        Barber::query()->upsert($barbers->all(), ['slug'], ['name', 'role', 'experience_years', 'rating', 'specialty', 'availability_note', 'sort_order']);
+        Capster::query()->upsert($capsters->all(), ['slug'], ['name', 'role', 'experience_years', 'rating', 'specialty', 'availability_note', 'sort_order']);
 
         $user = User::query()->updateOrCreate(
             ['email' => 'john@groomify.test'],
@@ -77,13 +76,13 @@ class DatabaseSeeder extends Seeder
         );
 
         $serviceMap = Service::query()->pluck('id', 'slug');
-        $barberMap = Barber::query()->pluck('id', 'slug');
+        $capsterMap = Capster::query()->pluck('id', 'slug');
 
         $reservations = [
             [
                 'user_id' => $user->id,
                 'service_id' => $serviceMap['regular-service'],
-                'barber_id' => $barberMap['oji'],
+                'capster_id' => $capsterMap['agung'],
                 'status' => 'Selesai',
                 'payment_method' => 'QRIS',
                 'payment_status' => 'Lunas',
@@ -97,7 +96,7 @@ class DatabaseSeeder extends Seeder
             [
                 'user_id' => $user->id,
                 'service_id' => $serviceMap['fresh'],
-                'barber_id' => $barberMap['kiki'],
+                'capster_id' => $capsterMap['herdi'],
                 'status' => 'Selesai',
                 'payment_method' => 'QRIS',
                 'payment_status' => 'Lunas',
@@ -111,10 +110,10 @@ class DatabaseSeeder extends Seeder
             [
                 'user_id' => $user->id,
                 'service_id' => $serviceMap['relax'],
-                'barber_id' => $barberMap['agung'],
-                'status' => 'Terkonfirmasi',
+                'capster_id' => $capsterMap['agung'],
+                'status' => 'Lunas',
                 'payment_method' => 'QRIS',
-                'payment_status' => 'Menunggu',
+                'payment_status' => 'Lunas',
                 'subtotal' => 135000,
                 'fee' => 2000,
                 'total' => 137000,
@@ -129,7 +128,7 @@ class DatabaseSeeder extends Seeder
                 [
                     'user_id' => $reservation['user_id'],
                     'service_id' => $reservation['service_id'],
-                    'barber_id' => $reservation['barber_id'],
+                    'capster_id' => $reservation['capster_id'],
                     'reserved_at' => $reservation['reserved_at'],
                 ],
                 $reservation,
@@ -164,11 +163,11 @@ class DatabaseSeeder extends Seeder
                 ['reservation_id' => $completedReservation->id],
                 [
                     'user_id' => $user->id,
-                'service_id' => $completedReservation->service_id,
-                'barber_id' => $completedReservation->barber_id,
-                'rating' => 5,
-                'title' => 'Hasilnya rapih',
-                'comment' => 'Potongannya rapih, barbernya enak diajak diskusi, dan hasil akhirnya sesuai yang diminta.',
+                    'service_id' => $completedReservation->service_id,
+                    'capster_id' => $completedReservation->capster_id,
+                    'rating' => 5,
+                    'title' => 'Hasilnya rapih',
+                    'comment' => 'Potongannya rapih, capsternya enak diajak diskusi, dan hasil akhirnya sesuai yang diminta.',
                 ],
             );
         }
@@ -177,7 +176,7 @@ class DatabaseSeeder extends Seeder
             [
                 'user_id' => $guestReviewer->id,
                 'service_id' => $serviceMap['complete-grooming'],
-                'barber_id' => $barberMap['herdi'],
+                'capster_id' => $capsterMap['herdi'],
                 'reserved_at' => Carbon::parse('2026-05-09 16:00:00'),
             ],
             [
@@ -197,7 +196,7 @@ class DatabaseSeeder extends Seeder
             [
                 'user_id' => $guestReviewer->id,
                 'service_id' => $fajarReservation->service_id,
-                'barber_id' => $fajarReservation->barber_id,
+                'capster_id' => $fajarReservation->capster_id,
                 'rating' => 5,
                 'title' => 'Nyaman dan presisi',
                 'comment' => 'Pelayanannya tenang, hasil cukurnya bersih, dan finishing-nya terasa premium.',
@@ -208,7 +207,7 @@ class DatabaseSeeder extends Seeder
             [
                 'user_id' => $testUser->id,
                 'service_id' => $serviceMap['relax'],
-                'barber_id' => $barberMap['kiki'],
+                'capster_id' => $capsterMap['nanda'],
                 'reserved_at' => Carbon::parse('2026-04-18 11:00:00'),
             ],
             [
@@ -228,7 +227,7 @@ class DatabaseSeeder extends Seeder
             [
                 'user_id' => $testUser->id,
                 'service_id' => $testReservation->service_id,
-                'barber_id' => $testReservation->barber_id,
+                'capster_id' => $testReservation->capster_id,
                 'rating' => 4,
                 'title' => 'Cepat dan tetap rapih',
                 'comment' => 'Booking dari HP enak, datang tinggal duduk, dan prosesnya cepat tanpa terasa buru-buru.',

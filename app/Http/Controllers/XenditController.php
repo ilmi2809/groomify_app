@@ -48,6 +48,6 @@ class XenditController extends Controller
     {
         return redirect()
             ->route('reservations.current')
-            ->with('status', 'Kamu sudah kembali dari halaman pembayaran Xendit. Status pembayaran akan otomatis diperbarui saat webhook masuk.');
+            ->with('status', 'Terima kasih! Pembayaran Anda sedang diproses. Status reservasi akan diperbarui secara otomatis setelah pembayaran terkonfirmasi.');
     }
 }
